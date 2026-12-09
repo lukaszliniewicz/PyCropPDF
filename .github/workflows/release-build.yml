@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
-          version: "0.11.29"
+          version: "0.13.13"
           python-version: "3.13"
           enable-cache: true
       - name: Install the locked build and deskew dependencies
@@ -39,7 +39,7 @@ jobs:
         if: matrix.platform == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y desktop-file-utils libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinerama0 libxcb-keysyms1 libxcb-icccm4 libxcb-shape0 xvfb xauth
+          sudo apt-get install -y desktop-file-utils libcups2 libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-xinerama0 libxcb-keysyms1 libxcb-icccm4 libxcb-shape0 xvfb xauth
       - name: Fetch and verify the pinned AppImage tools
         if: matrix.platform == 'linux'
         run: |
@@ -66,7 +66,7 @@ jobs:
       - name: Build Windows executable
         if: matrix.platform == 'windows'
         run: uv run --no-sync python scripts/build_release.py
-      - name: Check the packaged preview and deskew workers
+      - name: Check packaged preview, deskew, and print runtimes
         run: |
           uv run --no-sync python - <<'PY'
           import json
@@ -87,7 +87,9 @@ jobs:
               environment["APPIMAGE_EXTRACT_AND_RUN"] = "1"
           prefix = [] if windows else ["xvfb-run", "-a"]
           report = (output / "preview.json").resolve()
-          for arguments in [["--check-preview-runtime", str(report)], ["--check-deskew-workers"]]:
+          for arguments in [
+              ["--check-preview-runtime", str(report)], ["--check-deskew-workers"], ["--check-print-runtime"]
+          ]:
               subprocess.run([*prefix, str(binary), *arguments], env=environment, check=True, timeout=180)
           result = json.loads(report.read_text(encoding="utf-8"))
           if not result["passed"] or not result["source_unchanged"] or not result["cache_removed_on_close"]:

@@ -17,6 +17,7 @@ def main():
     parser.add_argument("--check-deskew", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--check-deskew-workers", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--check-preview-runtime", type=str, help=argparse.SUPPRESS)
+    parser.add_argument("--check-print-runtime", action="store_true", help=argparse.SUPPRESS)
 
     args = parser.parse_args()
 
@@ -24,6 +25,13 @@ def main():
         from .diagnostics import check_preview_runtime
 
         check_preview_runtime(args.check_preview_runtime)
+        return
+
+    if args.check_print_runtime:
+        from .diagnostics import check_print_runtime
+
+        check_print_runtime()
+        print("print runtime available")
         return
 
     if args.check_deskew:

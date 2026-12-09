@@ -11,15 +11,17 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pymupdf as fitz
-from PyQt6.QtCore import QRectF
+from PyQt6.QtCore import QLibraryInfo, QPluginLoader, QRectF
+from PyQt6.QtPrintSupport import QPrinter
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from . import main_window
 from .main_window import PDFViewer
 from .preview_images import CachedImages
+from .printing import iter_print_pages
 from .provenance import sha256_file
 from .raster_cache import DEFAULT_DECODED_BUDGET
-from .workers import RenderAllPagesWorker
+from .workers import RenderAllPagesWorker, apply_pending_crops
 
 
 def _wait_for_previews(app: QApplication, viewer: PDFViewer, errors: list[str]) -> None:
@@ -137,3 +139,37 @@ def check_preview_runtime(report_name: str) -> None:
         )
         raise
     report_path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+
+
+def check_print_runtime() -> None:
+    """Exercise the packaged print renderer without needing a connected printer."""
+    app = QApplication.instance() or QApplication([sys.argv[0]])
+    if not isinstance(app, QApplication):
+        raise RuntimeError("The print check requires a QApplication.")
+
+    if sys.platform == "linux":
+        plugins = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))
+        cups = QPluginLoader(str(plugins / "printsupport" / "libcupsprintersupport.so"))
+        if not cups.load():
+            raise RuntimeError(f"The packaged CUPS plugin could not load: {cups.errorString()}")
+
+    with tempfile.TemporaryDirectory(prefix="pycroppdf-print-check-") as temporary:
+        output = Path(temporary) / "print-check.pdf"
+        printer = QPrinter()
+        printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+        printer.setOutputFileName(str(output))
+        with fitz.open() as document:
+            page = document.new_page(width=300, height=400)
+            page.draw_rect(page.rect, fill=(0, 0, 0))
+            apply_pending_crops(document, {"rects": {0: (50, 40, 250, 340)}})
+            if list(iter_print_pages(printer, document)) != [(1, 1)]:
+                raise RuntimeError("The packaged renderer did not send the fixture page.")
+        with fitz.open(output) as result:
+            if len(result) != 1:
+                raise RuntimeError("The packaged print output does not contain one page.")
+            images = result[0].get_image_info()
+            if len(images) != 1:
+                raise RuntimeError("The packaged print output does not contain the cropped image.")
+            bounds = fitz.Rect(images[0]["bbox"])
+            if abs(bounds.width - 200) > 1 or abs(bounds.height - 300) > 1:
+                raise RuntimeError(f"The packaged print output has incorrect dimensions: {bounds}")

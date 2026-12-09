@@ -4,9 +4,9 @@ from PyQt6.QtWidgets import QGraphicsScene, QGraphicsView
 
 
 class PageGraphicsView(QGraphicsView):
-    selectionChanged = pyqtSignal(QRectF)
-    colorPicked = pyqtSignal(QColor)
-    coverRequested = pyqtSignal(QRectF)
+    selectionChanged = pyqtSignal(QRectF, arguments=["selection"])
+    colorPicked = pyqtSignal(QColor, arguments=["color"])
+    coverRequested = pyqtSignal(QRectF, arguments=["selection"])
 
     def __init__(self, parent=None):
         super().__init__(parent)

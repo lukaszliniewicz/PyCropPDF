@@ -4,14 +4,6 @@
             {
                 "code": "reportOptionalMemberAccess",
                 "range": {
-                    "startColumn": 32,
-                    "endColumn": 50,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
                     "startColumn": 14,
                     "endColumn": 22,
                     "lineCount": 1
@@ -174,14 +166,6 @@
                 "range": {
                     "startColumn": 49,
                     "endColumn": 88,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 32,
-                    "endColumn": 49,
                     "lineCount": 1
                 }
             }

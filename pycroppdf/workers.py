@@ -50,13 +50,13 @@ _RENDER_MAX_DIMENSION: int | None = None
 class WorkerSignals(QObject):
     """Signals emitted by a worker running outside the GUI thread."""
 
-    finished = pyqtSignal()
-    error = pyqtSignal(str)
-    result = pyqtSignal(object)
-    progress = pyqtSignal(int, int)
-    cancelled = pyqtSignal()
-    prepared = pyqtSignal(object)
-    preview_ready = pyqtSignal(object)
+    finished = pyqtSignal(arguments=[])
+    error = pyqtSignal(str, arguments=["message"])
+    result = pyqtSignal(object, arguments=["result"])
+    progress = pyqtSignal(int, int, arguments=["completed", "total"])
+    cancelled = pyqtSignal(arguments=[])
+    prepared = pyqtSignal(object, arguments=["layout"])
+    preview_ready = pyqtSignal(object, arguments=["frame"])
 
 
 def rect_to_tuple(
@@ -595,6 +595,24 @@ def _validate_manifest_path(
             raise ValueError(f"Provenance manifest path must not alias the {description} path.")
 
 
+def apply_pending_crops(
+    document: fitz.Document, crop_info: dict | None
+) -> list[tuple[int, fitz.Rect]]:
+    """Apply the current crop to a private output document and return the applied boxes."""
+    crop_rects = (crop_info or {}).get("rects", {})
+    applied = []
+    for page_number in range(len(document)):
+        crop_rect = crop_rects.get(page_number)
+        if not crop_rect:
+            continue
+        page = document[page_number]
+        box = fitz.Rect(rect_to_tuple(crop_rect)) & page.cropbox
+        _validate_rect(box, f"Crop rectangle for page {page_number + 1}")
+        page.set_cropbox(box)
+        applied.append((page_number, box))
+    return applied
+
+
 class SaveWorker(QRunnable):
     """Save an edited PDF and its provenance manifest without partial outputs."""
 
@@ -646,16 +664,7 @@ class SaveWorker(QRunnable):
             document = fitz.open("pdf", self.pdf_bytes)
             output_page_count = len(document)
             applied_crops = []
-            crop_rects = self.crop_info.get("rects", {})
-            for page_num in range(len(document)):
-                page = document[page_num]
-                crop_rect = crop_rects.get(page_num)
-                if not crop_rect:
-                    continue
-                crop_rect = fitz.Rect(rect_to_tuple(crop_rect))
-                crop_rect.intersect(page.cropbox)
-                _validate_rect(crop_rect, f"Crop rectangle for page {page_num + 1}")
-                page.set_cropbox(crop_rect)
+            for page_num, crop_rect in apply_pending_crops(document, self.crop_info):
                 original_page = (
                     self.page_map[page_num] if page_num < len(self.page_map) else page_num
                 )

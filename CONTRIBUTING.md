@@ -37,7 +37,7 @@ virtual environments, and builds are excluded.
 
 ## Existing type debt
 
-`.basedpyright/baseline.json` currently records 60 legacy diagnostics (23 in the window,
+`.basedpyright/baseline.json` currently records 58 legacy diagnostics (21 in the window,
 31 in widgets, and 6 in rotation), down from the initial 113. A passing check means
 **no diagnostics beyond that inventory**, not
 that the application is fully typed. Do not add errors to the baseline just to pass a
@@ -70,7 +70,8 @@ passing source test suite does not qualify a packaged executable: rebuild and sm
 Windows and Linux artifacts before a release. The Windows build needs a Windows host.
 Use `uv sync --locked --extra build --extra deskew` for the locked build dependencies.
 
-CI runs the static policy on Linux and tests on Linux/Windows with Python 3.11/3.13.
+CI runs the static policy on Linux and tests on Linux/Windows with Python 3.11, 3.13,
+and 3.15. Standalone builds use Python 3.13.
 GUI layout still needs visual review, including small windows and increased display
 scaling. Static checks and headless tests do not establish visual quality.
 
@@ -83,12 +84,14 @@ with the source commit, lockfile hash, Python/package versions, and binary hash.
 Artifacts include the Windows executable, Linux AppImage, platform-specific notices,
 and build records. The workflow does not publish a release automatically.
 
-Both packaged executables must pass `--check-preview-runtime REPORT.json` and
-`--check-deskew-workers`. The first opens the actual window, renders a four-page
-fixture through spawned workers, opens a page preview, applies a partial edit, checks
-pixels/source preservation/cache cleanup, and saves a screenshot. Linux uses Xvfb
-with the xcb plugin; Windows uses its native platform plugin. These are automated
-runtime checks, not a claim of manual interaction or screen-reader qualification.
+Both packaged executables must pass `--check-preview-runtime REPORT.json`,
+`--check-deskew-workers`, and `--check-print-runtime`. The preview check opens the
+actual window, renders a four-page fixture through spawned workers, opens a page
+preview, applies a partial edit, checks pixels/source preservation/cache cleanup,
+and saves a screenshot. Linux uses Xvfb with the xcb plugin; Windows uses its native
+platform plugin. The print check verifies the size of rendered crop output and checks
+that the CUPS plugin loads on Linux. These are automated runtime checks; native
+dialogues and actual printers need separate testing.
 
 For a local build, install `uv sync --locked --extra build --extra deskew`, then run
 `uv run --no-sync python scripts/build_release.py`. On Linux, supply verified

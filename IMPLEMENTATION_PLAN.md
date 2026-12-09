@@ -203,6 +203,14 @@ Status: **queued**, after relevant source changes stabilize.
 
 Publication/release is a separate action from preparing and verifying local changes.
 
+## Direct printing (issue #2)
+
+**File > Print…** uses Qt Print Support and the same crop calculation as Save. It renders a
+private snapshot of the applied edits one page at a time, using the paper and printer selected
+in Windows or Linux/CUPS. The default is to preserve the cropped page's physical size and
+shrink it only when it exceeds the printable area. The shared raster path gives consistent
+crop and rotation behaviour and avoids depending on an external PDF viewer.
+
 ## Later features
 
 Password entry for encrypted PDFs, headless/batch processing, and a separate secure
