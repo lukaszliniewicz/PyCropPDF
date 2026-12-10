@@ -76,9 +76,14 @@ def iter_print_pages(
 
 
 def _ordered_page_numbers(printer: QPrinter, page_count: int) -> list[int]:
-    """Return selected, document-clipped page numbers in printing order."""
+    """Return the document page numbers to send to the print engine, in order."""
+    native_linux = (
+        sys.platform == "linux" and printer.outputFormat() == QPrinter.OutputFormat.NativeFormat
+    )
     ranges = printer.pageRanges()
-    if ranges.isEmpty():
+    # Older Qt CUPS dialogs mirror the Pages field into both settings. If CUPS
+    # has a range, it needs the original page positions in the submitted stream.
+    if ranges.isEmpty() or (native_linux and _cups_has_page_ranges(printer)):
         pages = list(range(1, page_count + 1))
     else:
         pages = [
@@ -91,11 +96,23 @@ def _ordered_page_numbers(printer: QPrinter, page_count: int) -> list[int]:
             )
 
     if len(pages) > 1 and printer.pageOrder() == QPrinter.PageOrder.LastPageFirst:
-        if sys.platform == "linux" and printer.outputFormat() == QPrinter.OutputFormat.NativeFormat:
+        if native_linux:
             _reverse_in_cups(printer)
         else:
             pages.reverse()
     return pages
+
+
+def _cups_has_page_ranges(printer: QPrinter) -> bool:
+    engine = printer.printEngine()
+    if engine is None:
+        return False
+    key = QPrintEngine.PrintEnginePropertyKey(_CUPS_OPTIONS_KEY_VALUE)
+    options = engine.property(key)
+    return isinstance(options, list) and any(
+        name.lower() == "page-ranges" and value
+        for name, value in zip(options[::2], options[1::2], strict=True)
+    )
 
 
 def _reverse_in_cups(printer: QPrinter) -> None:

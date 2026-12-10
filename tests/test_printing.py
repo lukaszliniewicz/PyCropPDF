@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -11,7 +11,7 @@ from PyQt6.QtGui import QPageRanges, QPageSize, QPainter
 from PyQt6.QtPrintSupport import QPrinter
 from PyQt6.QtWidgets import QApplication
 
-from pycroppdf.printing import _with_cups_option, iter_print_pages
+from pycroppdf.printing import _ordered_page_numbers, _with_cups_option, iter_print_pages
 
 COLOURS = {
     "red": (1.0, 0.0, 0.0),
@@ -249,3 +249,22 @@ def test_cups_output_order_replaces_only_the_outputorder_pair():
         "outputorder",
         "reverse",
     ]
+
+
+@pytest.mark.parametrize(
+    ("cups_options", "expected"),
+    [
+        (["page-ranges", "2-3,5"], [1, 2, 3, 4, 5]),
+        (["page-ranges", ""], [2, 3, 5]),
+        (["media", "iso_a4_210x297mm"], [2, 3, 5]),
+    ],
+)
+def test_native_cups_only_filters_locally_without_a_server_range(cups_options, expected):
+    printer = Mock(spec=QPrinter)
+    printer.outputFormat.return_value = QPrinter.OutputFormat.NativeFormat
+    printer.pageOrder.return_value = QPrinter.PageOrder.FirstPageFirst
+    printer.pageRanges.return_value = QPageRanges.fromString("2-3,5")
+    printer.printEngine.return_value.property.return_value = cups_options
+
+    with patch("pycroppdf.printing.sys.platform", "linux"):
+        assert _ordered_page_numbers(printer, page_count=5) == expected

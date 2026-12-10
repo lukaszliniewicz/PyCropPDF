@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 — 2026-12-10
+
+- Print cropped PDFs directly from **File → Print…** (`Ctrl+P`) on Windows and
+  Linux with CUPS, without saving a separate PDF first. Printing respects page
+  ranges, shows progress, and can be cancelled between pages.
+- Update dependencies and test Python 3.15 in CI. The optional Auto deskew
+  feature uses a scikit-image release candidate on Python 3.15; standalone
+  builds still use Python 3.13.
+
 ## 0.5.0 — 2026-11-01
 
 - Keep page previews in RAM first, sharing a 500 MiB budget with thumbnails and
