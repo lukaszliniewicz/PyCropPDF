@@ -9,7 +9,7 @@ import pymupdf as fitz
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QImage
 from PyQt6.QtTest import QTest
-from PyQt6.QtWidgets import QApplication, QMessageBox
+from PyQt6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from pycroppdf.main_window import PDFViewer
 from pycroppdf.preview_images import PreviewFrame, PreviewLayout
@@ -326,3 +326,90 @@ class OperationUiTests(unittest.TestCase):
         information.assert_called_once()
         self.assertFalse(self.viewer._close_after_processing)
         self.viewer.setUIProcessing(False)
+
+    def test_print_uses_applied_crop_without_changing_the_document(self):
+        self.viewer.active_crop_info = {"rects": {0: (20, 25, 210, 290)}}
+        self.viewer.pdf_doc[0].set_rotation(90)
+        self.viewer.is_dirty = True
+        self.viewer.pushUndo(include_pdf=False)
+        self.viewer._previews_incomplete = True
+        self.viewer.updateActionState()
+        self.assertTrue(self.viewer.print_action.isEnabled())
+        before = self._state()
+        snapshots = []
+
+        def print_pages(_printer, snapshot):
+            snapshots.append(snapshot)
+            self.assertEqual(snapshot[0].cropbox, fitz.Rect(20, 25, 210, 290))
+            self.assertEqual(snapshot[0].rotation, 90)
+            self.assertEqual(snapshot[1].cropbox, fitz.Rect(0, 0, 240, 320))
+            yield 1, 2
+            yield 2, 2
+
+        with (
+            patch(
+                "pycroppdf.main_window.QPrinterInfo.availablePrinterNames", return_value=["Test"]
+            ),
+            patch("pycroppdf.main_window.QPrintDialog") as dialog,
+            patch("pycroppdf.main_window.iter_print_pages", side_effect=print_pages) as printing,
+            patch.object(QMessageBox, "critical") as critical,
+        ):
+            dialog.return_value.exec.return_value = QDialog.DialogCode.Accepted
+            self.viewer.print_action.trigger()
+            self.assertFalse(self.viewer.print_action.isEnabled())
+            self.app.processEvents()
+            self.app.processEvents()
+        dialog.return_value.setMinMax.assert_called_once_with(1, 2)
+        printing.assert_called_once()
+        critical.assert_not_called()
+        self.assertTrue(snapshots[0].is_closed)
+        self.assertEqual(self._state(), before)
+        self.assertTrue(self.viewer.print_action.isEnabled())
+        self.assertEqual(self.viewer.statusBar().currentMessage(), "Print job sent.")
+
+    def test_rejected_print_dialog_starts_no_job(self):
+        before = self._state()
+        with (
+            patch(
+                "pycroppdf.main_window.QPrinterInfo.availablePrinterNames", return_value=["Test"]
+            ),
+            patch("pycroppdf.main_window.QPrintDialog") as dialog,
+            patch("pycroppdf.main_window.iter_print_pages") as printing,
+        ):
+            dialog.return_value.exec.return_value = QDialog.DialogCode.Rejected
+            self.viewer.print_action.trigger()
+        printing.assert_not_called()
+        self.assertFalse(self.viewer.is_processing)
+        self.assertEqual(self._state(), before)
+
+    def test_cancelling_print_closes_snapshot_and_stops_sending_pages(self):
+        before = self._state()
+        snapshots = []
+        sent = []
+
+        def print_pages(_printer, snapshot):
+            snapshots.append(snapshot)
+            sent.append(1)
+            self.viewer.cancelOperation()
+            yield 1, 2
+            sent.append(2)
+            yield 2, 2
+
+        with (
+            patch(
+                "pycroppdf.main_window.QPrinterInfo.availablePrinterNames", return_value=["Test"]
+            ),
+            patch("pycroppdf.main_window.QPrintDialog") as dialog,
+            patch("pycroppdf.main_window.iter_print_pages", side_effect=print_pages),
+            patch.object(QMessageBox, "critical") as critical,
+        ):
+            dialog.return_value.exec.return_value = QDialog.DialogCode.Accepted
+            self.viewer.print_action.trigger()
+            self.app.processEvents()
+            self.app.processEvents()
+        critical.assert_not_called()
+        self.assertEqual(sent, [1])
+        self.assertTrue(snapshots[0].is_closed)
+        self.assertEqual(self._state(), before)
+        self.assertTrue(self.viewer.print_action.isEnabled())
+        self.assertIn("cancelled", self.viewer.statusBar().currentMessage())

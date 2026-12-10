@@ -16,12 +16,14 @@ from PyQt6.QtGui import (
     QPixmap,
     QTransform,
 )
+from PyQt6.QtPrintSupport import QPrintDialog, QPrinter, QPrinterInfo
 from PyQt6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QCheckBox,
     QColorDialog,
     QComboBox,
+    QDialog,
     QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
@@ -47,6 +49,7 @@ from .preview_images import (
     decode_overlay,
     rotated_dimensions,
 )
+from .printing import iter_print_pages
 from .processing import CancellationToken
 from .provenance import sha256_bytes
 from .raster_cache import RasterCache, RasterCacheError, RasterInfo
@@ -71,6 +74,7 @@ from .workers import (
     RenderAllPagesWorker,
     RotatePagesWorker,
     SaveWorker,
+    apply_pending_crops,
     pdf_rect_to_scene_coords,
     rect_to_tuple,
     scene_rect_to_pdf_coords,
@@ -292,6 +296,11 @@ class PDFViewer(QMainWindow):
         self.save_action.setShortcut(QKeySequence.StandardKey.Save)
         self.save_action.triggered.connect(self.savePDF)
         file_menu.addAction(self.save_action)
+
+        self.print_action = QAction("&Print...", self)
+        self.print_action.setShortcut(QKeySequence.StandardKey.Print)
+        self.print_action.triggered.connect(self.printPDF)
+        file_menu.addAction(self.print_action)
         file_menu.addSeparator()
 
         self.fast_save_action = QAction("Fast Save (larger file)", self)
@@ -1252,7 +1261,7 @@ class PDFViewer(QMainWindow):
 <li>Click a thumbnail image to preview it; click it again or use <b>Stack</b> to return. Thumbnail checkboxes select pages for deletion. Ctrl toggles pages and Shift selects a range.</li>
 <li>Crop applies to all pages; explicit crop overrides replace the stack crop only on their pages. Cover uses its explicit page scope and remains additive.</li>
 <li>Use <b>Undo</b> to restore the previous edit, or <b>Reload</b> to discard all edits and reopen the original PDF.</li>
-<li>Save your changes with the purple <b>Save</b> button.</li>
+<li>Use <b>Save</b> to export the edited PDF, or <b>File &gt; Print...</b> to print the applied changes directly.</li>
 </ol>"""
         QMessageBox.information(self, "About PyCropPDF", help_text)
 
@@ -2676,6 +2685,68 @@ class PDFViewer(QMainWindow):
         )
         self.threadpool.start(worker)
 
+    def printPDF(self):
+        source = self.pdf_doc
+        if self.is_processing or source is None or not len(source):
+            return
+        if not QPrinterInfo.availablePrinterNames():
+            QMessageBox.information(
+                self, "No Printers", "Add a printer in your system settings and try again."
+            )
+            return
+
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setDocName(os.path.basename(self.original_pdf_path or self.pdf_path or "PyCropPDF"))
+        dialog = QPrintDialog(printer, self)
+        dialog.setMinMax(1, len(source))
+        dialog.setOption(QPrintDialog.PrintDialogOption.PrintPageRange, len(source) > 1)
+        dialog.setOption(QPrintDialog.PrintDialogOption.PrintToFile, False)
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        dialog.deleteLater()
+        if not accepted:
+            return
+
+        crop_info = clone_crop_info(self.active_crop_info)
+
+        def render_job():
+            with fitz.open("pdf", source.tobytes(no_new_id=True)) as snapshot:
+                apply_pending_crops(snapshot, crop_info)
+                yield from iter_print_pages(printer, snapshot)
+
+        job = render_job()
+        self._operation_id += 1
+        operation_id = self._operation_id
+        self._processing_kind = "print"
+        self._operation_cancel_token = CancellationToken()
+        self.operation_progress.setRange(0, 0)
+        self.setUIProcessing(True)
+        self._status_bar.showMessage("Preparing print job...")
+
+        timer = QTimer(self)
+        timer.setSingleShot(True)
+
+        def print_next_page():
+            try:
+                if not self._cancellation_requested():
+                    completed, total = next(job)
+                    self.processingProgress(operation_id, completed, total)
+                    if completed < total:
+                        timer.start(0)
+                        return
+                    self.pending_status_message = "Print job sent."
+                job.close()
+            except Exception as error:
+                with suppress(Exception):
+                    job.close()
+                self.processingError(operation_id, str(error))
+            timer.deleteLater()
+            self.processingFinished(operation_id)
+
+        # Qt paints to the printer on the GUI thread. Yield to the event loop
+        # between pages so progress and cancellation can be handled.
+        timer.timeout.connect(print_next_page)
+        timer.start(0)
+
     def updateActionState(self):
         has_document = self.pdf_doc is not None and (
             len(self.images) > 0 if self.is_processing else len(self.pdf_doc) > 0
@@ -2746,6 +2817,7 @@ class PDFViewer(QMainWindow):
         self.reload_original_action.setEnabled(available)
         self.save_btn.setEnabled(available)
         self.save_action.setEnabled(available)
+        self.print_action.setEnabled(available)
         cancellable = self.is_processing and self._operation_cancel_token is not None
         cancelling = cancellable and self._cancellation_requested()
         self.cancel_operation_btn.setVisible(cancellable)
@@ -2795,13 +2867,15 @@ class PDFViewer(QMainWindow):
                 self._status_bar.showMessage("Applying deskew corrections...")
             else:
                 self._status_bar.showMessage(f"Analyzing skew: {completed}/{total} pages...")
+        elif self._processing_kind == "print":
+            self._status_bar.showMessage(f"Sending pages to printer: {completed}/{total}...")
 
     def processingCancelled(self, operation_id):
         if (
             operation_id != self._operation_id
             or not self.is_processing
             or self._cancelled_operation_id == operation_id
-            or self._processing_kind not in {"render", "deskew"}
+            or self._processing_kind not in {"render", "deskew", "print"}
         ):
             return
         self._cancelled_operation_id = operation_id
@@ -2810,6 +2884,8 @@ class PDFViewer(QMainWindow):
         if self._processing_kind == "deskew":
             self._release_rotation_snapshot()
             self.pending_status_message = "Auto deskew cancelled. The document was not changed."
+        elif self._processing_kind == "print":
+            self.pending_status_message = "Print job cancelled. Pages already sent may still print."
         else:
             self._previews_incomplete = True
             self.pending_status_message = (
@@ -2930,7 +3006,7 @@ class PDFViewer(QMainWindow):
 
     def closeEvent(self, event):
         if self.is_processing:
-            if self._processing_kind in {"render", "deskew"}:
+            if self._processing_kind in {"render", "deskew", "print"}:
                 self._close_after_processing = True
                 self.cancelOperation()
                 event.ignore()

@@ -38,6 +38,9 @@ Auto deskew is optional because it adds NumPy and scikit-image:
 python -m pip install "pycroppdf[deskew]"
 ```
 
+On Python 3.15, Auto deskew currently uses a scikit-image release candidate for
+pre-built wheels. The core editor does not depend on scikit-image.
+
 ## Run
 
 ```bash
@@ -91,6 +94,15 @@ coordinates and exported PDF content retain their original precision; zoomed
 previews of unusually large pages may show less detail.
 
 Rotation, Auto deskew, and Cover remain available after cropping. Affected crop boxes follow the rotated pages; fine rotation expands their bounding boxes so cropped content is not cut at the corners. Apply or discard a rotation preview before drawing a cover. For pages with links, annotations, or form fields, the app warns before a fine-angle rotation because some appearances or destinations cannot be transformed exactly.
+
+## Print
+
+Choose **File > Print…** (`Ctrl`+`P`) to print the document with its applied edits, without saving it first.
+The print dialog lets you choose a printer, paper, pages, and copies. On Linux, the printer must
+be configured in CUPS. Each page is centred at its original size and scaled down only if it
+would exceed the printable area. Printing renders one page at a time at up to 300 dpi.
+**Cancel** stops sending more pages; pages already sent may still print. Use **Save PDF**
+to keep vector text and graphics in a PDF file.
 
 ## Tools
 

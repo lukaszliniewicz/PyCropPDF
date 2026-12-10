@@ -181,8 +181,8 @@ class ThumbnailDelegate(QStyledItemDelegate):
 
 
 class ThumbnailView(QListView):
-    previewRequested = pyqtSignal(int)
-    selectionRequested = pyqtSignal(int, object, bool)
+    previewRequested = pyqtSignal(int, arguments=["page"])
+    selectionRequested = pyqtSignal(int, object, bool, arguments=["page", "modifiers", "toggle"])
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
